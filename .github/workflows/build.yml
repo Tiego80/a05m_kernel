@@ -90,11 +90,27 @@ jobs:
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
         fi
 
-        CGROUP_DEFS=include/linux/cgroup-defs.h
-        if [ -f "$CGROUP_DEFS" ] && ! grep -q 'linux/limits.h' "$CGROUP_DEFS"; then
-        sed -i '0,/^#include /{/^#include /a #include <linux/limits.h>
-        }' "$CGROUP_DEFS"
-        fi
+        python3 - <<'PY'
+        from pathlib import Path
+        p = Path("include/linux/cgroup-defs.h")
+        t = p.read_text()
+        if "linux/limits.h" not in t:
+        lines = t.splitlines(True)
+        # بعد از آخرین include در ابتدای فایل
+        ins = 0
+        for i, line in enumerate(lines):
+        if line.startswith("#include"):
+            ins = i + 1
+        elif line.startswith("#ifndef") or line.startswith("#define") and ins == 0:
+            continue
+        elif ins and not line.startswith("#") and not line.startswith("/*") and line.strip():
+            break
+        lines.insert(ins, "#include <linux/limits.h>\n")
+        p.write_text("".join(lines))
+        print("patched", p)
+       else:
+       print("already has limits.h")
+       PY
 
         make O=out olddefconfig
         make O=out -j$(nproc)
