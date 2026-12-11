@@ -1,4 +1,4 @@
-name: Build push KSUN PROBES
+name: Build A05m Skydiver + KSUN legacy
 
 on:
   workflow_dispatch:
@@ -11,10 +11,14 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v4
 
-    - name: Integrate KernelSU-Next
+    - name: Integrate KernelSU-Next (legacy)
       run: |
         set -e
+        # شاخه legacy برای non-GKI / 4.19
         curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+        # اگر setup تگ/شاخه legacy را نپذیرفت:
+        # curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s legacy
+        ls -la KernelSU-Next 2>/dev/null || ls -la KernelSU 2>/dev/null || true
 
     - name: Install dependencies
       run: |
@@ -38,6 +42,24 @@ jobs:
         wget -q https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/clang-r383902.tar.gz -O clang.tar.gz
         mkdir -p host/linux-x86/clang-r383902
         tar -xzf clang.tar.gz -C host/linux-x86/clang-r383902
+
+    - name: Fix PATH_MAX in cgroup-defs.h
+      run: |
+        set -e
+        CGROUP_DEFS=include/linux/cgroup-defs.h
+        if [ -f "$CGROUP_DEFS" ]; then
+          if ! grep -q 'linux/limits.h' "$CGROUP_DEFS"; then
+            # بعد از اولین #include یک خط limits.h اضافه کن
+            sed -i '0,/^#include /{/^#include /a #include <linux/limits.h>
+}' "$CGROUP_DEFS"
+            echo "Patched $CGROUP_DEFS for PATH_MAX"
+          else
+            echo "$CGROUP_DEFS already includes limits.h"
+          fi
+          grep -n 'limits.h\|PATH_MAX' "$CGROUP_DEFS" | head -10
+        else
+          echo "WARNING: $CGROUP_DEFS not found"
+        fi
 
     - name: Build kernel
       run: |
@@ -66,51 +88,26 @@ jobs:
         export STRIP=$CLANG_BIN/llvm-strip
         export READELF=$CLANG_BIN/llvm-readelf
 
-        # defconfig رسمی A05m این درخت
+        # defconfig خود Skydiver
         make O=out a05m_defconfig
 
-        # خاموش کردن Polly (clang استوک پشتیبانی نمی‌کند)
-        if [ -x ./scripts/config ]; then
-          ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
-          ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
-          ./scripts/config --file out/.config --disable CC_POLLY 2>/dev/null || true
-        fi
-        # اگر فلگ‌ها از Makefile می‌آیند:
-        sed -i 's/-mllvm -polly[^ ]*//g' Makefile scripts/Makefile* 2>/dev/null || true
-        grep -RIl "polly" --include='Makefile*' --include='*.mk' . 2>/dev/null | while read -r f; do
-          sed -i -E 's/-mllvm -polly[^ ]*//g; s/-polly[^ ]*//g' "$f" || true
-        done
-
+        # KSUN + kprobes (مثل بیلد موفق pushistik)
         if [ -x ./scripts/config ]; then
           ./scripts/config --file out/.config --enable KSU || true
           ./scripts/config --file out/.config --disable KSU_MANUAL_HOOK || true
           ./scripts/config --file out/.config --enable KPROBES || true
-          ./scripts/config --file out/.config --enable KPROBE_EVENTS
+          ./scripts/config --file out/.config --enable KPROBE_EVENTS || true
           ./scripts/config --file out/.config --disable SND_SOC_MT6357_ACCDET || true
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
+          # Polly اگر در این درخت روشن بود
+          ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
+          ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
         fi
 
-        python3 - <<'PY'
-        from pathlib import Path
-        p = Path("include/linux/cgroup-defs.h")
-        t = p.read_text()
-        if "linux/limits.h" not in t:
-        lines = t.splitlines(True)
-        # بعد از آخرین include در ابتدای فایل
-        ins = 0
-        for i, line in enumerate(lines):
-        if line.startswith("#include"):
-            ins = i + 1
-        elif line.startswith("#ifndef") or line.startswith("#define") and ins == 0:
-            continue
-        elif ins and not line.startswith("#") and not line.startswith("/*") and line.strip():
-            break
-        lines.insert(ins, "#include <linux/limits.h>\n")
-        p.write_text("".join(lines))
-        print("patched", p)
-       else:
-       print("already has limits.h")
-       PY
+        # پاک کردن فلگ‌های polly از Makefileها (اگر باشد)
+        grep -RIl "polly" --include='Makefile*' --include='*.mk' . 2>/dev/null | while read -r f; do
+          sed -i -E 's/-mllvm -polly[^ ]*//g; s/-polly[^ ]*//g' "$f" || true
+        done
 
         make O=out olddefconfig
         make O=out -j$(nproc)
@@ -122,12 +119,12 @@ jobs:
         mkdir -p out_pkg
         cp -v out/arch/arm64/boot/Image out_pkg/
         ls -lh out_pkg/Image
-        (cd out_pkg && zip -r9 kernel-a05m-g85jdm-ksun.zip Image)
+        (cd out_pkg && zip -r9 kernel-a05m-skydiver-ksun-legacy.zip Image)
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
-        name: a05m-skyksun
+        name: a05m-skydiver-ksun-legacy
         path: |
           out_pkg/Image
-          out_pkg/kernel-a05m-g85jdm-ksun.zip
+          out_pkg/kernel-a05m-skydiver-ksun-legacy.zip
