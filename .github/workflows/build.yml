@@ -40,48 +40,43 @@ jobs:
         mkdir -p host/linux-x86/clang-r383902
         tar -xzf clang.tar.gz -C host/linux-x86/clang-r383902
 
-    - name: Fix broken limits.h (PATH_MAX / NAME_MAX)
+    - name: Restore standard uapi/linux/limits.h
       run: |
         set -e
-        # ریشه ارور: uapi/linux/limits.h در این سورس PATH_MAX و NAME_MAX را درست نمی‌دهد
-        UAPI=include/uapi/linux/limits.h
-        LINUX=include/linux/limits.h
+        mkdir -p include/uapi/linux
+        # نسخه استاندارد 4.19-style — فایل خراب/ناقص سورس را کامل جایگزین می‌کند
+        cat > include/uapi/linux/limits.h << 'EOF'
+        /* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
+        #ifndef _UAPI_LINUX_LIMITS_H
+        #define _UAPI_LINUX_LIMITS_H
 
-        fix_limits() {
-          f="$1"
-          [ -f "$f" ] || return 0
-          echo "---- before $f ----"
-          head -40 "$f" || true
-          # اگر تعریف نیست، اضافه کن
-          grep -q 'PATH_MAX' "$f" || echo '#define PATH_MAX 4096' >> "$f"
-          grep -q 'NAME_MAX' "$f" || echo '#define NAME_MAX 255' >> "$f"
-          # اگر با #undef یا شرط خالی خنثی شده، در انتهای فایل اجبار کن
-          if ! grep -qE '^[[:space:]]*#define[[:space:]]+PATH_MAX[[:space:]]+' "$f"; then
-            printf '%s\n' '#ifndef PATH_MAX' '#define PATH_MAX 4096' '#endif' >> "$f"
-          fi
-          if ! grep -qE '^[[:space:]]*#define[[:space:]]+NAME_MAX[[:space:]]+' "$f"; then
-            printf '%s\n' '#ifndef NAME_MAX' '#define NAME_MAX 255' '#endif' >> "$f"
-          fi
-          # محکم‌کاری: همیشه در انتها
-          printf '%s\n' \
-            '#ifndef PATH_MAX' \
-            '#define PATH_MAX 4096' \
-            '#endif' \
-            '#ifndef NAME_MAX' \
-            '#define NAME_MAX 255' \
-            '#endif' >> "$f"
-          echo "---- after $f ----"
-          tail -20 "$f"
-        }
+        #define NR_OPEN         1024
 
-        fix_limits "$UAPI"
-        fix_limits "$LINUX"
+        #define NGROUPS_MAX    65536
+        #define ARG_MAX       131072
+        #define LINK_MAX         127
+        #define MAX_CANON        255
+        #define MAX_INPUT        255
+        #define NAME_MAX         255
+        #define PATH_MAX        4096
+        #define PIPE_BUF        4096
+        #define XATTR_NAME_MAX   255
+        #define XATTR_SIZE_MAX 65536
+        #define XATTR_LIST_MAX 65536
 
-        # cgroup-defs: آرایه را هم عدد ثابت کن
-        CGROUP=include/linux/cgroup-defs.h
-        if [ -f "$CGROUP" ]; then
-          sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' "$CGROUP"
-          grep -n 'release_agent_path' "$CGROUP" || true
+        #define RTSIG_MAX         32
+
+        #endif
+        EOF
+        # فاصله ابتدای خطوط heredoc را بردار
+        sed -i 's/^        //' include/uapi/linux/limits.h
+
+        echo "==== uapi limits.h ===="
+        cat include/uapi/linux/limits.h
+
+        # cgroup آرایه
+        if [ -f include/linux/cgroup-defs.h ]; then
+          sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' include/linux/cgroup-defs.h
         fi
 
     - name: Build kernel
