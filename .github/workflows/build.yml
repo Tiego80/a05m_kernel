@@ -90,13 +90,10 @@ jobs:
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
         fi
 
-
-        if [ -f include/linux/cgroup-defs.h ]; then
-        if ! grep -q 'linux/limits.h' include/linux/cgroup-defs.h; then
-        sed -i '1i #include <linux/limits.h>' include/linux/cgroup-defs.h
-        # یا دقیق‌تر بعد از اولین #include موجود:
-        # sed -i '/^#include /a #include <linux/limits.h>' include/linux/cgroup-defs.h
-        fi
+        CGROUP_DEFS=include/linux/cgroup-defs.h
+        if [ -f "$CGROUP_DEFS" ] && ! grep -q 'linux/limits.h' "$CGROUP_DEFS"; then
+        sed -i '0,/^#include /{/^#include /a #include <linux/limits.h>
+        }' "$CGROUP_DEFS"
         fi
 
         make O=out olddefconfig
