@@ -72,6 +72,24 @@ jobs:
           sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' include/linux/cgroup-defs.h
         fi
 
+    - name: Stub dma_contiguous_early_fixup if missing
+      run: |
+        set -e
+        # اگر آرک این سمبل را ندارد، weak stub بگذار تا لینک بشکند
+        if ! grep -Rql "dma_contiguous_early_fixup" arch/arm64 --include='*.c' 2>/dev/null; then
+          echo "Adding weak stub for dma_contiguous_early_fixup"
+          cat >> kernel/dma/contiguous.c << 'EOF'
+
+        /* weak stub: arch did not provide dma_contiguous_early_fixup */
+        void __init __attribute__((weak)) dma_contiguous_early_fixup(phys_addr_t base, unsigned long size)
+        {
+        }
+        EOF
+        else
+          echo "arch provides dma_contiguous_early_fixup"
+          grep -Rn "dma_contiguous_early_fixup" arch/arm64 --include='*.c' | head -5
+        fi
+
     - name: Build kernel
       run: |
         set -e
@@ -99,6 +117,10 @@ jobs:
         export STRIP=$CLANG_BIN/llvm-strip
         export READELF=$CLANG_BIN/llvm-readelf
 
+        echo "Using CC=$CC"
+        echo "Using LD=$LD"
+        "$LD" --version | head -1 || true
+
         make O=out a05m_defconfig
 
         if [ -x ./scripts/config ]; then
@@ -110,7 +132,6 @@ jobs:
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
           ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
           ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
-          # EROFS staging روی این درخت با 4.19 می‌ترکد — برای A05m لازم نیست
           ./scripts/config --file out/.config --disable EROFS_FS || true
           ./scripts/config --file out/.config --disable EROFS_FS_DEBUG || true
           ./scripts/config --file out/.config --disable EROFS_FS_XATTR || true
@@ -124,7 +145,20 @@ jobs:
         done
 
         make O=out olddefconfig
-        make O=out -j$(nproc)
+
+        # مهم: LD و CC روی خط make
+        make O=out -j$(nproc) \
+          CC="$CC" \
+          LD="$LD" \
+          AR="$AR" \
+          NM="$NM" \
+          OBJCOPY="$OBJCOPY" \
+          OBJDUMP="$OBJDUMP" \
+          STRIP="$STRIP" \
+          READELF="$READELF" \
+          CROSS_COMPILE="$CROSS_COMPILE" \
+          CLANG_TRIPLE="$CLANG_TRIPLE" \
+          KCFLAGS="-w"
 
         test -f out/arch/arm64/boot/Image
 
