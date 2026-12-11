@@ -40,25 +40,49 @@ jobs:
         mkdir -p host/linux-x86/clang-r383902
         tar -xzf clang.tar.gz -C host/linux-x86/clang-r383902
 
-    - name: Fix PATH_MAX in cgroup-defs.h
+    - name: Fix broken limits.h (PATH_MAX / NAME_MAX)
       run: |
         set -e
-        F=include/linux/cgroup-defs.h
-        if [ ! -f "$F" ]; then
-          echo "WARNING: $F not found"
-          exit 0
+        # ریشه ارور: uapi/linux/limits.h در این سورس PATH_MAX و NAME_MAX را درست نمی‌دهد
+        UAPI=include/uapi/linux/limits.h
+        LINUX=include/linux/limits.h
+
+        fix_limits() {
+          f="$1"
+          [ -f "$f" ] || return 0
+          echo "---- before $f ----"
+          head -40 "$f" || true
+          # اگر تعریف نیست، اضافه کن
+          grep -q 'PATH_MAX' "$f" || echo '#define PATH_MAX 4096' >> "$f"
+          grep -q 'NAME_MAX' "$f" || echo '#define NAME_MAX 255' >> "$f"
+          # اگر با #undef یا شرط خالی خنثی شده، در انتهای فایل اجبار کن
+          if ! grep -qE '^[[:space:]]*#define[[:space:]]+PATH_MAX[[:space:]]+' "$f"; then
+            printf '%s\n' '#ifndef PATH_MAX' '#define PATH_MAX 4096' '#endif' >> "$f"
+          fi
+          if ! grep -qE '^[[:space:]]*#define[[:space:]]+NAME_MAX[[:space:]]+' "$f"; then
+            printf '%s\n' '#ifndef NAME_MAX' '#define NAME_MAX 255' '#endif' >> "$f"
+          fi
+          # محکم‌کاری: همیشه در انتها
+          printf '%s\n' \
+            '#ifndef PATH_MAX' \
+            '#define PATH_MAX 4096' \
+            '#endif' \
+            '#ifndef NAME_MAX' \
+            '#define NAME_MAX 255' \
+            '#endif' >> "$f"
+          echo "---- after $f ----"
+          tail -20 "$f"
+        }
+
+        fix_limits "$UAPI"
+        fix_limits "$LINUX"
+
+        # cgroup-defs: آرایه را هم عدد ثابت کن
+        CGROUP=include/linux/cgroup-defs.h
+        if [ -f "$CGROUP" ]; then
+          sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' "$CGROUP"
+          grep -n 'release_agent_path' "$CGROUP" || true
         fi
-        # تضمین تعریف PATH_MAX (include تنها کافی نبود)
-        if ! grep -q 'ifndef PATH_MAX' "$F"; then
-          sed -i '1i #ifndef PATH_MAX\n#define PATH_MAX 4096\n#endif' "$F"
-          echo "Inserted PATH_MAX fallback define"
-        fi
-        # همان خط آرایه را هم به 4096 سخت‌کد کن (محکم‌کاری)
-        sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' "$F"
-        echo "---- head of $F ----"
-        head -20 "$F"
-        echo "---- release_agent line ----"
-        grep -n 'release_agent_path' "$F" || true
 
     - name: Build kernel
       run: |
