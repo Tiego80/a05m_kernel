@@ -43,18 +43,22 @@ jobs:
     - name: Fix PATH_MAX in cgroup-defs.h
       run: |
         set -e
-        CGROUP_DEFS=include/linux/cgroup-defs.h
-        if [ -f "$CGROUP_DEFS" ]; then
-          if ! grep -q 'linux/limits.h' "$CGROUP_DEFS"; then
-            sed -i '1a #include <linux/limits.h>' "$CGROUP_DEFS"
-            echo "Patched $CGROUP_DEFS for PATH_MAX"
-          else
-            echo "$CGROUP_DEFS already includes limits.h"
-          fi
-          grep -n 'limits.h\|PATH_MAX' "$CGROUP_DEFS" | head -10
-        else
-          echo "WARNING: $CGROUP_DEFS not found"
+        F=include/linux/cgroup-defs.h
+        if [ ! -f "$F" ]; then
+          echo "WARNING: $F not found"
+          exit 0
         fi
+        # تضمین تعریف PATH_MAX (include تنها کافی نبود)
+        if ! grep -q 'ifndef PATH_MAX' "$F"; then
+          sed -i '1i #ifndef PATH_MAX\n#define PATH_MAX 4096\n#endif' "$F"
+          echo "Inserted PATH_MAX fallback define"
+        fi
+        # همان خط آرایه را هم به 4096 سخت‌کد کن (محکم‌کاری)
+        sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' "$F"
+        echo "---- head of $F ----"
+        head -20 "$F"
+        echo "---- release_agent line ----"
+        grep -n 'release_agent_path' "$F" || true
 
     - name: Build kernel
       run: |
