@@ -14,10 +14,7 @@ jobs:
     - name: Integrate KernelSU-Next (legacy)
       run: |
         set -e
-        # شاخه legacy برای non-GKI / 4.19
         curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
-        # اگر setup تگ/شاخه legacy را نپذیرفت:
-        # curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/legacy/kernel/setup.sh" | bash -s legacy
         ls -la KernelSU-Next 2>/dev/null || ls -la KernelSU 2>/dev/null || true
 
     - name: Install dependencies
@@ -49,9 +46,7 @@ jobs:
         CGROUP_DEFS=include/linux/cgroup-defs.h
         if [ -f "$CGROUP_DEFS" ]; then
           if ! grep -q 'linux/limits.h' "$CGROUP_DEFS"; then
-            # بعد از اولین #include یک خط limits.h اضافه کن
-            sed -i '0,/^#include /{/^#include /a #include <linux/limits.h>
-}' "$CGROUP_DEFS"
+            sed -i '1a #include <linux/limits.h>' "$CGROUP_DEFS"
             echo "Patched $CGROUP_DEFS for PATH_MAX"
           else
             echo "$CGROUP_DEFS already includes limits.h"
@@ -88,10 +83,8 @@ jobs:
         export STRIP=$CLANG_BIN/llvm-strip
         export READELF=$CLANG_BIN/llvm-readelf
 
-        # defconfig خود Skydiver
         make O=out a05m_defconfig
 
-        # KSUN + kprobes (مثل بیلد موفق pushistik)
         if [ -x ./scripts/config ]; then
           ./scripts/config --file out/.config --enable KSU || true
           ./scripts/config --file out/.config --disable KSU_MANUAL_HOOK || true
@@ -99,12 +92,10 @@ jobs:
           ./scripts/config --file out/.config --enable KPROBE_EVENTS || true
           ./scripts/config --file out/.config --disable SND_SOC_MT6357_ACCDET || true
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
-          # Polly اگر در این درخت روشن بود
           ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
           ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
         fi
 
-        # پاک کردن فلگ‌های polly از Makefileها (اگر باشد)
         grep -RIl "polly" --include='Makefile*' --include='*.mk' . 2>/dev/null | while read -r f; do
           sed -i -E 's/-mllvm -polly[^ ]*//g; s/-polly[^ ]*//g' "$f" || true
         done
