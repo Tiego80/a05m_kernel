@@ -44,7 +44,6 @@ jobs:
       run: |
         set -e
         mkdir -p include/uapi/linux
-        # نسخه استاندارد 4.19-style — فایل خراب/ناقص سورس را کامل جایگزین می‌کند
         cat > include/uapi/linux/limits.h << 'EOF'
         /* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
         #ifndef _UAPI_LINUX_LIMITS_H
@@ -68,13 +67,7 @@ jobs:
 
         #endif
         EOF
-        # فاصله ابتدای خطوط heredoc را بردار
         sed -i 's/^        //' include/uapi/linux/limits.h
-
-        echo "==== uapi limits.h ===="
-        cat include/uapi/linux/limits.h
-
-        # cgroup آرایه
         if [ -f include/linux/cgroup-defs.h ]; then
           sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' include/linux/cgroup-defs.h
         fi
@@ -117,6 +110,13 @@ jobs:
           ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
           ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
           ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
+          # EROFS staging روی این درخت با 4.19 می‌ترکد — برای A05m لازم نیست
+          ./scripts/config --file out/.config --disable EROFS_FS || true
+          ./scripts/config --file out/.config --disable EROFS_FS_DEBUG || true
+          ./scripts/config --file out/.config --disable EROFS_FS_XATTR || true
+          ./scripts/config --file out/.config --disable EROFS_FS_POSIX_ACL || true
+          ./scripts/config --file out/.config --disable EROFS_FS_SECURITY || true
+          ./scripts/config --file out/.config --disable EROFS_FS_ZIP || true
         fi
 
         grep -RIl "polly" --include='Makefile*' --include='*.mk' . 2>/dev/null | while read -r f; do
