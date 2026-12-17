@@ -13,7 +13,7 @@
 #include "internal.h"
 #include "xattr.h"
 
-#include <trace/events/erofs.h>
+#include "include/trace/events/erofs.h"
 
 struct erofs_qstr {
 	const unsigned char *name;

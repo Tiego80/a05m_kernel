@@ -12,7 +12,7 @@
  */
 #include "xattr.h"
 
-#include <trace/events/erofs.h>
+#include "include/trace/events/erofs.h"
 
 /*
  * if inode is successfully read, return its inode page (or sometimes

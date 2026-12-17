@@ -43,8 +43,14 @@ This build tests the Skydiver727 tree as the next alternate.
    `arch/arm/mm/dma-mapping.c` does), so with `CONFIG_OF_RESERVED_MEM=y` +
    `CONFIG_DMA_CMA=y` the vmlinux link fails. Added a **weak empty stub** at the
    end of `kernel/dma/contiguous.c` (same as `include/asm-generic/dma-contiguous.h`;
-   the MMU-remap fixup is arm32-only, no-op on arm64). No camera/flashlight/LED
-   code touched.
+   the MMU-remap fixup is arm32-only, no-op on arm64).
+3. The staging EROFS implementation has its own `include/trace/events/erofs.h`,
+   but the kernel's global include path selected the newer fs/erofs trace header
+   instead; it references `EROFS_I`, unavailable in staging EROFS (which uses
+   `EROFS_V`). Updated staging EROFS sources to include their local trace header
+   and set its trace re-include path explicitly. EROFS remains enabled.
+
+No camera/flashlight/LED code touched.
 
 ## Build
 

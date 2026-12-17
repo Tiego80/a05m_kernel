@@ -236,5 +236,11 @@ TRACE_EVENT(erofs_destroy_inode,
 
 #endif /* _TRACE_EROFS_H */
 
- /* This part must be outside protection */
+/* Re-include this staging copy when CREATE_TRACE_POINTS is enabled. */
+#undef TRACE_INCLUDE_PATH
+#define TRACE_INCLUDE_PATH staging/erofs/include/trace/events
+#undef TRACE_INCLUDE_FILE
+#define TRACE_INCLUDE_FILE erofs
+
+/* This part must be outside protection */
 #include <trace/define_trace.h>

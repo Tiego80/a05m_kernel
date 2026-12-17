@@ -13,7 +13,7 @@
 #include "internal.h"
 #include <linux/prefetch.h>
 
-#include <trace/events/erofs.h>
+#include "include/trace/events/erofs.h"
 
 static inline void read_endio(struct bio *bio)
 {
