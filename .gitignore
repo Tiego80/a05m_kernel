@@ -132,3 +132,8 @@ all.config
 
 # Kdevelop4
 *.kdev4
+
+# Vanilla build outputs (build_kernel.sh / CI)
+out/
+toolchain/
+arch/arm64/boot/Image

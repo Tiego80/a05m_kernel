@@ -1,4 +1,13 @@
-name: Build A05m Skydiver + KSUN legacy
+name: Build A05m Skydiver VANILLA (zero root)
+
+# Phase 1: CLEAN vanilla kernel Image with ZERO root.
+# - No KernelSU / KernelSU-Next / SukiSU / FinaSU
+# - No SUSFS, no SELinux-hide, no KPM, no extra root hooks
+# - No in-tree config tampering: a05m_defconfig is used as-is
+#   (camera / imgsensor / flashlight / LED / MTK cam stay enabled,
+#    EROFS stays enabled for Android 14 boot).
+# Purpose: test whether camera + flashlight work on this tree
+# (Skydiver727/a05m_kernel) without any root patches.
 
 on:
   workflow_dispatch:
@@ -11,11 +20,26 @@ jobs:
     - name: Checkout source
       uses: actions/checkout@v4
 
-    - name: Integrate KernelSU-Next (legacy)
+    - name: Audit tree for root code (must be empty)
       run: |
         set -e
-        curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
-        ls -la KernelSU-Next 2>/dev/null || ls -la KernelSU 2>/dev/null || true
+        echo "== Searching tree for KernelSU/SUSFS/KPM traces =="
+        FOUND=0
+        if grep -rniE "kernelsu|susfs|CONFIG_KSU|CONFIG_SUSFS|CONFIG_KPM" \
+             --include='*.c' --include='*.h' --include='Kconfig' \
+             --include='Makefile' --include='*.mk' \
+             arch/ drivers/ fs/ security/ include/ kernel/ 2>/dev/null; then
+          echo "::error::Root code found in tree - aborting vanilla build"
+          FOUND=1
+        fi
+        for d in drivers/kernelsu drivers/susfs fs/susfs drivers/kpm; do
+          if [ -e "$d" ]; then
+            echo "::error::Root directory present: $d"
+            FOUND=1
+          fi
+        done
+        if [ "$FOUND" != "0" ]; then exit 1; fi
+        echo "OK: no KernelSU/SUSFS/KPM code in tree"
 
     - name: Install dependencies
       run: |
@@ -25,91 +49,32 @@ jobs:
           device-tree-compiler libfdt-dev lld
 
     - name: Prepare directories
-      run: mkdir -p toolchain/gcc toolchain/clang
+      run: mkdir -p toolchain/clang
 
-    - name: Download GCC toolchain
+    - name: Download Clang r383902 (clang 11, matches a05m_defconfig header)
       run: |
-        cd toolchain/gcc
-        wget -q https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz -O gcc.tar.xz
-        tar -xf gcc.tar.xz
-
-    - name: Download Clang r383902
-      run: |
+        set -e
         cd toolchain/clang
         wget -q https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/clang-r383902.tar.gz -O clang.tar.gz
         mkdir -p host/linux-x86/clang-r383902
         tar -xzf clang.tar.gz -C host/linux-x86/clang-r383902
+        ls host/linux-x86/clang-r383902/bin/clang
+        host/linux-x86/clang-r383902/bin/clang --version | head -1
 
-    - name: Restore standard uapi/linux/limits.h
-      run: |
-        set -e
-        mkdir -p include/uapi/linux
-        cat > include/uapi/linux/limits.h << 'EOF'
-        /* SPDX-License-Identifier: GPL-2.0 WITH Linux-syscall-note */
-        #ifndef _UAPI_LINUX_LIMITS_H
-        #define _UAPI_LINUX_LIMITS_H
-
-        #define NR_OPEN         1024
-
-        #define NGROUPS_MAX    65536
-        #define ARG_MAX       131072
-        #define LINK_MAX         127
-        #define MAX_CANON        255
-        #define MAX_INPUT        255
-        #define NAME_MAX         255
-        #define PATH_MAX        4096
-        #define PIPE_BUF        4096
-        #define XATTR_NAME_MAX   255
-        #define XATTR_SIZE_MAX 65536
-        #define XATTR_LIST_MAX 65536
-
-        #define RTSIG_MAX         32
-
-        #endif
-        EOF
-        sed -i 's/^        //' include/uapi/linux/limits.h
-        if [ -f include/linux/cgroup-defs.h ]; then
-          sed -i 's/char release_agent_path\[PATH_MAX\]/char release_agent_path[4096]/g' include/linux/cgroup-defs.h
-        fi
-
-    - name: Stub dma_contiguous_early_fixup if missing
-      run: |
-        set -e
-        # اگر آرک این سمبل را ندارد، weak stub بگذار تا لینک بشکند
-        if ! grep -Rql "dma_contiguous_early_fixup" arch/arm64 --include='*.c' 2>/dev/null; then
-          echo "Adding weak stub for dma_contiguous_early_fixup"
-          cat >> kernel/dma/contiguous.c << 'EOF'
-
-        /* weak stub: arch did not provide dma_contiguous_early_fixup */
-        void __init __attribute__((weak)) dma_contiguous_early_fixup(phys_addr_t base, unsigned long size)
-        {
-        }
-        EOF
-        else
-          echo "arch provides dma_contiguous_early_fixup"
-          grep -Rn "dma_contiguous_early_fixup" arch/arm64 --include='*.c' | head -5
-        fi
-
-    - name: Build kernel
+    - name: Build kernel (vanilla, a05m_defconfig, ARCH=arm64)
       run: |
         set -e
         export ARCH=arm64
         export KCFLAGS=-w
         export CONFIG_SECTION_MISMATCH_WARN_ONLY=y
         export CLANG_TRIPLE=aarch64-linux-gnu-
+        export ANDROID_MAJOR_VERSION=r
 
-        export GCC_BIN=$GITHUB_WORKSPACE/toolchain/gcc/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin
         export CLANG_BIN=$GITHUB_WORKSPACE/toolchain/clang/host/linux-x86/clang-r383902/bin
-        export PATH=$CLANG_BIN:$GCC_BIN:$PATH
-
-        export CROSS_COMPILE=$GCC_BIN/aarch64-none-linux-gnu-
+        export PATH=$CLANG_BIN:$PATH
+        export CROSS_COMPILE=aarch64-linux-gnu-
         export CC=$CLANG_BIN/clang
-
-        if [ -x "$CLANG_BIN/ld.lld" ]; then
-          export LD=$CLANG_BIN/ld.lld
-        else
-          export LD=ld.lld
-        fi
+        export LD=$CLANG_BIN/ld.lld
         export AR=$CLANG_BIN/llvm-ar
         export NM=$CLANG_BIN/llvm-nm
         export OBJCOPY=$CLANG_BIN/llvm-objcopy
@@ -118,61 +83,90 @@ jobs:
         export READELF=$CLANG_BIN/llvm-readelf
 
         echo "Using CC=$CC"
-        echo "Using LD=$LD"
+        "$CC" --version | head -1
         "$LD" --version | head -1 || true
 
+        # Defconfig as-is. No KSU fragment, no scripts/config tampering.
+        # Only a visible localversion suffix so the test kernel is
+        # identifiable in Settings > About > Kernel version.
         make O=out a05m_defconfig
-
-        if [ -x ./scripts/config ]; then
-          ./scripts/config --file out/.config --enable KSU || true
-          ./scripts/config --file out/.config --disable KSU_MANUAL_HOOK || true
-          ./scripts/config --file out/.config --enable KPROBES || true
-          ./scripts/config --file out/.config --enable KPROBE_EVENTS || true
-          ./scripts/config --file out/.config --disable SND_SOC_MT6357_ACCDET || true
-          ./scripts/config --file out/.config --disable SND_SOC_MT6359_ACCDET || true
-          ./scripts/config --file out/.config --disable POLLY 2>/dev/null || true
-          ./scripts/config --file out/.config --disable LLVM_POLLY 2>/dev/null || true
-          ./scripts/config --file out/.config --disable EROFS_FS || true
-          ./scripts/config --file out/.config --disable EROFS_FS_DEBUG || true
-          ./scripts/config --file out/.config --disable EROFS_FS_XATTR || true
-          ./scripts/config --file out/.config --disable EROFS_FS_POSIX_ACL || true
-          ./scripts/config --file out/.config --disable EROFS_FS_SECURITY || true
-          ./scripts/config --file out/.config --disable EROFS_FS_ZIP || true
-        fi
-
-        grep -RIl "polly" --include='Makefile*' --include='*.mk' . 2>/dev/null | while read -r f; do
-          sed -i -E 's/-mllvm -polly[^ ]*//g; s/-polly[^ ]*//g' "$f" || true
-        done
-
+        ./scripts/config --file out/.config --set-str LOCALVERSION "-Skydiver727-VANILLA"
         make O=out olddefconfig
 
-        # مهم: LD و CC روی خط make
+        echo "== Zero-root proof on final .config =="
+        if grep -E "^CONFIG_(KSU|SUSFS|KPM|KERNELSU)" out/.config; then
+          echo "::error::Root config found in .config - aborting"
+          exit 1
+        fi
+        echo "OK: no CONFIG_KSU*/SUSFS/KPM in .config"
+        grep -E "^CONFIG_(MTK_IMGSENSOR|MTK_FLASHLIGHT|MTK_LEDS|MTK_CAMERA_ISP|EROFS_FS|SECURITY_SELINUX)=" out/.config || true
+
         make O=out -j$(nproc) \
-          CC="$CC" \
-          LD="$LD" \
-          AR="$AR" \
-          NM="$NM" \
-          OBJCOPY="$OBJCOPY" \
-          OBJDUMP="$OBJDUMP" \
-          STRIP="$STRIP" \
-          READELF="$READELF" \
-          CROSS_COMPILE="$CROSS_COMPILE" \
-          CLANG_TRIPLE="$CLANG_TRIPLE" \
-          KCFLAGS="-w"
+          CC="$CC" LD="$LD" AR="$AR" NM="$NM" \
+          OBJCOPY="$OBJCOPY" OBJDUMP="$OBJDUMP" STRIP="$STRIP" \
+          READELF="$READELF" CROSS_COMPILE="$CROSS_COMPILE" \
+          CLANG_TRIPLE="$CLANG_TRIPLE" KCFLAGS="-w" \
+          LLVM=1 LLVM_IAS=1
 
         test -f out/arch/arm64/boot/Image
+        ls -lh out/arch/arm64/boot/Image
 
-    - name: Package Image
+    - name: Generate build-info.txt
       run: |
+        set -e
         mkdir -p out_pkg
-        cp -v out/arch/arm64/boot/Image out_pkg/
-        ls -lh out_pkg/Image
-        (cd out_pkg && zip -r9 kernel-a05m-skydiver-ksun-legacy.zip Image)
+        cp -v out/arch/arm64/boot/Image out_pkg/Image
+        {
+          echo "=== samsung-a05m-Skydiver727-VANILLA-cam-test ==="
+          echo "device: Samsung Galaxy A05m (SM-A055F), MT6768, Android 14, kernel 4.19 non-GKI"
+          echo "tree: Skydiver727/a05m_kernel (fork Tiego80/a05m_kernel)"
+          echo "commit: $(git rev-parse HEAD)"
+          echo "defconfig: a05m_defconfig (arch/arm64/configs/a05m_defconfig, used as-is)"
+          echo "arch: arm64"
+          echo "toolchain: clang r383902 (clang 11.0.1) + ld.lld, LLVM=1 LLVM_IAS=1, CLANG_TRIPLE=aarch64-linux-gnu-"
+          echo "kernelversion: $(make -s kernelversion 2>/dev/null || echo unknown)"
+          echo "localversion: -Skydiver727-VANILLA"
+          echo ""
+          echo "=== Zero-root proof ==="
+          echo "tree grep for kernelsu|susfs|CONFIG_KSU|CONFIG_SUSFS|CONFIG_KPM (arch/ drivers/ fs/ security/ include/ kernel/):"
+          grep -rniE "kernelsu|susfs|CONFIG_KSU|CONFIG_SUSFS|CONFIG_KPM" \
+            --include='*.c' --include='*.h' --include='Kconfig' \
+            --include='Makefile' --include='*.mk' \
+            arch/ drivers/ fs/ security/ include/ kernel/ 2>/dev/null || echo "(none found)"
+          echo ""
+          echo ".config root options:"
+          grep -E "^CONFIG_(KSU|SUSFS|KPM|KERNELSU)" out/.config || echo "(none - no CONFIG_KSU*/SUSFS/KPM)"
+          echo ""
+          echo "=== Camera / flashlight / boot-critical options (must stay =y) ==="
+          grep -E "^CONFIG_(MTK_IMGSENSOR|MTK_FLASHLIGHT|MTK_FLASHLIGHT_OCP8111|MTK_LEDS|MTK_CAMERA_ISP|MTK_CAM_CAL|EROFS_FS|SECURITY_SELINUX|MTK_COMBO_WIFI)=" out/.config || true
+          echo ""
+          echo "=== Image ==="
+          ls -lh out_pkg/Image
+          sha256sum out_pkg/Image
+          file out_pkg/Image || true
+        } | tee out_pkg/build-info.txt
+
+    - name: Package Image-only zip
+      run: |
+        set -e
+        (cd out_pkg && zip -r9 samsung-a05m-Skydiver727-VANILLA-cam-test.zip Image build-info.txt)
+        ls -lh out_pkg/
+
+    - name: Package AnyKernel3 zip (optional, for recovery flashing)
+      run: |
+        set -e
+        git clone --depth 1 https://github.com/osm0sis/AnyKernel3 anykernel3
+        cp packaging/anykernel.sh anykernel3/anykernel.sh
+        cp out_pkg/Image anykernel3/Image
+        (cd anykernel3 && zip -r9 ../out_pkg/samples-a05m-Skydiver727-VANILLA-cam-test-anykernel3.zip . -x .git/\*)
+        ls -lh out_pkg/
 
     - name: Upload artifact
       uses: actions/upload-artifact@v4
       with:
-        name: a05m-skydiver-ksun-legacy
+        name: samsung-a05m-Skydiver727-VANILLA-cam-test
         path: |
           out_pkg/Image
-          out_pkg/kernel-a05m-skydiver-ksun-legacy.zip
+          out_pkg/build-info.txt
+          out_pkg/samsung-a05m-Skydiver727-VANILLA-cam-test.zip
+          out_pkg/samples-a05m-Skydiver727-VANILLA-cam-test-anykernel3.zip

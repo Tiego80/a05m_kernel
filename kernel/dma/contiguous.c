@@ -280,3 +280,17 @@ static int __init rmem_cma_setup(struct reserved_mem *rmem)
 }
 RESERVEDMEM_OF_DECLARE(cma, "shared-dma-pool", rmem_cma_setup);
 #endif
+
+/*
+ * VANILLA build fix (Skydiver727 a05m tree):
+ * arch/arm64/include/asm/dma-contiguous.h declares
+ * dma_contiguous_early_fixup() but no arm64 translation unit defines it
+ * (only arch/arm/mm/dma-mapping.c does), so vmlinux fails to link with
+ * CONFIG_OF_RESERVED_MEM=y + CONFIG_DMA_CMA=y. Provide a weak empty stub
+ * here, matching include/asm-generic/dma-contiguous.h. The MMU-remap
+ * fixup is an arm32-only concern; on arm64 this is a no-op. If an arch
+ * provides a strong definition it takes precedence over this weak one.
+ */
+void __init __attribute__((weak)) dma_contiguous_early_fixup(phys_addr_t base, unsigned long size)
+{
+}
