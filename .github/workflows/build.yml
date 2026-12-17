@@ -120,8 +120,9 @@ jobs:
         else
           build_rc=$?
           tail -n 120 out/build.log
-          build_errors=$(grep -E 'error:|Error [0-9]|undefined reference|No such file|fatal error' out/build.log | tail -n 12 | tr '\\n' ' ' || true)
-          echo "::error title=Kernel build diagnostic::$build_errors"
+          grep -B5 -A5 -E 'error:|fatal error|undefined reference|No such file' out/build.log | tail -n 25 | while IFS= read -r line; do
+            echo "::error title=Compiler context::$line"
+          done || true
           exit "$build_rc"
         fi
 
