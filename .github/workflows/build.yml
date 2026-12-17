@@ -46,10 +46,18 @@ jobs:
         sudo apt-get update
         sudo apt-get install -y bc bison flex libssl-dev gcc g++ python3 \
           libncurses5-dev ccache make git zip wget xz-utils \
-          device-tree-compiler libfdt-dev lld
+          device-tree-compiler libfdt-dev libelf-dev lld
 
     - name: Prepare directories
-      run: mkdir -p toolchain/clang
+      run: mkdir -p toolchain/gcc toolchain/clang
+
+    - name: Download GCC 14.2 AArch64 cross-toolchain
+      run: |
+        set -euo pipefail
+        cd toolchain/gcc
+        wget -q https://github.com/ravindu644/Android-Kernel-Tutorials/releases/download/toolchains/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu.tar.xz -O gcc.tar.xz
+        tar -xf gcc.tar.xz
+        test -x arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin/aarch64-none-linux-gnu-gcc
 
     - name: Download Clang r383902 (clang 11, matches a05m_defconfig header)
       run: |
@@ -63,16 +71,17 @@ jobs:
 
     - name: Build kernel (vanilla, a05m_defconfig, ARCH=arm64)
       run: |
-        set -e
+        set -euxo pipefail
         export ARCH=arm64
         export KCFLAGS=-w
         export CONFIG_SECTION_MISMATCH_WARN_ONLY=y
         export CLANG_TRIPLE=aarch64-linux-gnu-
         export ANDROID_MAJOR_VERSION=r
 
+        export GCC_BIN=$GITHUB_WORKSPACE/toolchain/gcc/arm-gnu-toolchain-14.2.rel1-x86_64-aarch64-none-linux-gnu/bin
         export CLANG_BIN=$GITHUB_WORKSPACE/toolchain/clang/host/linux-x86/clang-r383902/bin
-        export PATH=$CLANG_BIN:$PATH
-        export CROSS_COMPILE=aarch64-linux-gnu-
+        export PATH=$CLANG_BIN:$GCC_BIN:$PATH
+        export CROSS_COMPILE=$GCC_BIN/aarch64-none-linux-gnu-
         export CC=$CLANG_BIN/clang
         export LD=$CLANG_BIN/ld.lld
         export AR=$CLANG_BIN/llvm-ar
@@ -123,7 +132,7 @@ jobs:
           echo "commit: $(git rev-parse HEAD)"
           echo "defconfig: a05m_defconfig (arch/arm64/configs/a05m_defconfig, used as-is)"
           echo "arch: arm64"
-          echo "toolchain: clang r383902 (clang 11.0.1) + ld.lld, LLVM=1 LLVM_IAS=1, CLANG_TRIPLE=aarch64-linux-gnu-"
+          echo "toolchain: clang r383902 (clang 11.0.1) + ld.lld (LLVM=1 LLVM_IAS=1), GCC 14.2 AArch64 cross-toolchain (CROSS_COMPILE), CLANG_TRIPLE=aarch64-linux-gnu-"
           echo "kernelversion: $(make -s kernelversion 2>/dev/null || echo unknown)"
           echo "localversion: -Skydiver727-VANILLA"
           echo ""

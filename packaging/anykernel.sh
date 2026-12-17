@@ -31,13 +31,8 @@ block=/dev/block/by-name/boot;
 is_slot_device=0;
 ramdisk_compression=auto;
 
-## AnyKernel methods (leave these untouched)
+## AnyKernel install
 . tools/ak3-core.sh;
-dump_boot;
-write_boot;
-## end of methods
-
-# AnyKernel install
 dump_boot;
 
 # Replace the kernel Image in the boot image

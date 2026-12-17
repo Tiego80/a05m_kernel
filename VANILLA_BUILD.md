@@ -24,7 +24,7 @@ This build tests the Skydiver727 tree as the next alternate.
 |---|---|
 | Kernel | 4.19.192, Samsung/MTK (`Makefile`: VERSION=4 PATCHLEVEL=19 SUBLEVEL=192) |
 | Defconfig | `arch/arm64/configs/a05m_defconfig` — full standalone config (5754 lines), generated with `Android (6443078 based on r383902) clang version 11.0.1`. `a05m_00_defconfig` is only a 620-line fragment whose contents are already inside `a05m_defconfig` — **not merged separately**. |
-| Toolchain implied | clang r383902 + `LLVM=1 LLVM_IAS=1`, `CLANG_TRIPLE=aarch64-linux-gnu-` (defconfig header, `build.config.mtk.aarch64`, `build_kernel.sh` all agree) |
+| Toolchain implied | clang r383902 + `LLVM=1 LLVM_IAS=1`, `CLANG_TRIPLE=aarch64-linux-gnu-`; CI uses GCC 14.2 AArch64 cross-tools (`CROSS_COMPILE=aarch64-none-linux-gnu-`) as in the prior build workflow (defconfig header, `build.config.mtk.aarch64`, `build_kernel.sh` imply Clang for the compiler) |
 | In-tree root code | **None.** `grep -rniE "kernelsu\|susfs\|CONFIG_KSU\|CONFIG_SUSFS\|CONFIG_KPM"` over `arch/ drivers/ fs/ security/ include/ kernel/` → empty. No `drivers/kernelsu`, no `fs/susfs`, no KPM dirs. |
 | Old CI (`.github/workflows/build.yml` before this change) | Injected KernelSU-Next via `curl .../setup.sh`, forced `CONFIG_KSU=y` + KPROBES, **disabled EROFS** (breaks Android 14 boot), disabled `SND_SOC_MT6357/6359_ACCDET`, rewrote `include/uapi/linux/limits.h`, appended a `dma_contiguous_early_fixup` stub at CI time. All of that is **removed** for vanilla. |
 | Camera/flashlight in defconfig | Kept enabled: `CONFIG_MTK_IMGSENSOR=y`, `CONFIG_MTK_FLASHLIGHT=y`, `CONFIG_MTK_FLASHLIGHT_OCP8111=y`, `CONFIG_MTK_LEDS=y`, `CONFIG_MTK_CAMERA_ISP=y`, `CONFIG_MTK_CAM_CAL=y`, full `CONFIG_CUSTOM_KERNEL_IMGSENSOR` list. |
