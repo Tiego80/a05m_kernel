@@ -110,12 +110,20 @@ jobs:
         echo "OK: no CONFIG_KSU*/SUSFS/KPM in .config"
         grep -E "^CONFIG_(MTK_IMGSENSOR|MTK_FLASHLIGHT|MTK_LEDS|MTK_CAMERA_ISP|EROFS_FS|SECURITY_SELINUX)=" out/.config || true
 
-        make O=out -j$(nproc) \
+        if make O=out -j$(nproc) \
           CC="$CC" LD="$LD" AR="$AR" NM="$NM" \
           OBJCOPY="$OBJCOPY" OBJDUMP="$OBJDUMP" STRIP="$STRIP" \
           READELF="$READELF" CROSS_COMPILE="$CROSS_COMPILE" \
           CLANG_TRIPLE="$CLANG_TRIPLE" KCFLAGS="-w" \
-          LLVM=1 LLVM_IAS=1
+          LLVM=1 LLVM_IAS=1 >out/build.log 2>&1; then
+          tail -n 60 out/build.log
+        else
+          build_rc=$?
+          tail -n 120 out/build.log
+          build_errors=$(grep -E 'error:|Error [0-9]|undefined reference|No such file|fatal error' out/build.log | tail -n 12 | tr '\\n' ' ' || true)
+          echo "::error title=Kernel build diagnostic::$build_errors"
+          exit "$build_rc"
+        fi
 
         test -f out/arch/arm64/boot/Image
         ls -lh out/arch/arm64/boot/Image
